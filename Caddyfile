@@ -1,0 +1,32 @@
+{
+	# Browsers (and curl) don't send SNI when connecting to a raw IP address —
+	# only for hostnames. Without this, Caddy can't tell which certificate to
+	# serve for an IP-only site and the handshake fails outright.
+	default_sni {$CADDY_HOST}
+	# Without this, Caddy auto-redirects any port-80 request for this host to
+	# HTTPS — including /ca.crt, which needs to stay on plain HTTP since the
+	# phone doesn't trust the HTTPS site until that certificate is installed.
+	auto_https disable_redirects
+}
+
+# Caddy terminates HTTPS with its own local certificate authority so iOS "Add to
+# Home Screen" works (WebClips require real TLS, no HTTP fallback). Everything
+# stays on the LAN: no ACME, no public DNS, no outside dependency.
+{$CADDY_HOST} {
+	tls internal
+	reverse_proxy clockin:3000
+}
+
+# Serves the CA's root certificate for the one-time "install and trust" step on
+# each device. Plain HTTP because before this step your phone doesn't trust the
+# HTTPS site above yet.
+:80 {
+	handle /ca.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		file_server
+	}
+	handle {
+		respond "Clock In: open http://{$CADDY_HOST}/ca.crt in Safari on your phone first, then use https://{$CADDY_HOST}" 200
+	}
+}

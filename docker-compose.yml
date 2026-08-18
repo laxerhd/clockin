@@ -1,0 +1,39 @@
+services:
+  clockin:
+    build: .
+    image: clockin:latest
+    container_name: clockin
+    restart: unless-stopped
+    ports:
+      # Kept reachable directly too — handy for curl/testing or LAN clients
+      # that don't care about the iOS home-screen HTTPS requirement.
+      - '3000:3000'
+    environment:
+      # Everything is stored and displayed in this timezone — set it to yours.
+      TZ: Europe/Berlin
+      # Nightly copies land in ./data/backups (14 kept).
+      BACKUP_KEEP: '14'
+    volumes:
+      - ./data:/data
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: clockin-caddy
+    restart: unless-stopped
+    depends_on:
+      - clockin
+    ports:
+      - '443:443'
+      - '80:80'
+    environment:
+      # Set this to the Pi's LAN IP (or hostname) in .env — it's what the
+      # certificate is issued for and what your phone connects to.
+      CADDY_HOST: ${CADDY_HOST:-192.168.0.5}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
