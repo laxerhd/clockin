@@ -9,14 +9,14 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const pin = String(form.get('pin') ?? '').trim();
 		const confirm = String(form.get('confirm') ?? '').trim();
-		const target = parseDuration(String(form.get('dailyTarget') ?? '8:00'));
+		const target = parseDuration(String(form.get('weeklyTarget') ?? '40:00'));
 
 		if (pin.length < 4) return fail(400, { error: 'Use at least 4 characters.' });
 		if (pin !== confirm) return fail(400, { error: 'The two entries do not match.' });
-		if (target === null || target <= 0) return fail(400, { error: 'Daily target must look like 8:00.' });
+		if (target === null || target <= 0) return fail(400, { error: 'Weekly target must look like 40:00.' });
 
 		setPin(pin);
-		saveSettings({ dailyTargetMinutes: target, balanceStartDay: today() });
+		saveSettings({ weeklyTargetMinutes: target, balanceStartDay: today() });
 		issueSession(cookies);
 		throw redirect(303, '/');
 	}

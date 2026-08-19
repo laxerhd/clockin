@@ -2,8 +2,10 @@ import { db } from './db';
 import type { BreakRule, Settings } from '$lib/types';
 
 const DEFAULTS: Settings = {
+	targetMode: 'weekly',
 	dailyTargetMinutes: 8 * 60,
 	workdays: [1, 2, 3, 4, 5],
+	weeklyTargetMinutes: 8 * 60,
 	autoBreakEnabled: true,
 	openingBalanceMinutes: 0,
 	balanceStartDay: new Date().toISOString().slice(0, 10),

@@ -21,6 +21,12 @@
 		if (start === null || end === null) return false;
 		return new Date(start).getDate() !== new Date(end).getDate();
 	}
+
+	// Inputs here are pre-filled with value={...}, not bind:value, so the default
+	// use:enhance behavior (form.reset() on success) would blank them back to their
+	// initial HTML state instead of the just-saved values — keep them as-is.
+	const keepValues = () => async ({ update }: { update: (opts?: { reset?: boolean }) => Promise<void> }) =>
+		update({ reset: false });
 </script>
 
 <div class="spread">
@@ -42,16 +48,23 @@
 			<div class="k">Breaks</div>
 			<div class="v">{fmtDuration(data.summary.breakMinutes + data.summary.autoBreakMinutes)}</div>
 		</div>
-		<div class="stat">
-			<div class="k">Target</div>
-			<div class="v">{fmtDuration(data.summary.targetMinutes)}</div>
-		</div>
-		<div class="stat">
-			<div class="k">Balance</div>
-			<div class="v" class:pos={data.summary.balanceMinutes >= 0} class:neg={data.summary.balanceMinutes < 0}>
-				{fmtSigned(data.summary.balanceMinutes)}
+		{#if data.settings.targetMode === 'daily'}
+			<div class="stat">
+				<div class="k">Target</div>
+				<div class="v">{fmtDuration(data.summary.targetMinutes)}</div>
 			</div>
-		</div>
+			<div class="stat">
+				<div class="k">Balance</div>
+				<div class="v" class:pos={data.summary.balanceMinutes >= 0} class:neg={data.summary.balanceMinutes < 0}>
+					{fmtSigned(data.summary.balanceMinutes)}
+				</div>
+			</div>
+		{:else}
+			<div class="stat">
+				<div class="k">Counted this day</div>
+				<div class="v">{fmtDuration(data.summary.netMinutes + data.summary.creditedMinutes)}</div>
+			</div>
+		{/if}
 	</div>
 	{#if data.summary.autoBreakMinutes > 0}
 		<p class="small muted" style="margin:10px 0 0">
@@ -62,7 +75,7 @@
 
 {#each workEntries as entry (entry.id)}
 	<div class="card">
-		<form method="POST" action="?/saveEntry" use:enhance class="stack">
+		<form method="POST" action="?/saveEntry" use:enhance={keepValues} class="stack">
 			<input type="hidden" name="id" value={entry.id} />
 			<div class="row">
 				<div class="field">
@@ -96,7 +109,7 @@
 			<summary>Breaks ({entry.breaks.length})</summary>
 			<div class="stack" style="margin-top:8px">
 				{#each entry.breaks as brk (brk.id)}
-					<form method="POST" action="?/saveBreak" use:enhance class="row">
+					<form method="POST" action="?/saveBreak" use:enhance={keepValues} class="row">
 						<input type="hidden" name="id" value={brk.id} />
 						<input class="field" type="time" name="start" value={clock(brk.startAt)}
 							aria-label="Break start" required />
@@ -151,6 +164,11 @@
 		{/each}
 	</form>
 	<p class="small muted" style="margin:10px 0 0">
-		Vacation, sick and holiday days credit your daily target, so they do not eat into overtime.
+		{#if data.settings.targetMode === 'weekly'}
+			Vacation, sick and holiday days each credit 1/7 of your weekly target, so they do not eat into your
+			balance.
+		{:else}
+			Vacation, sick and holiday days credit your daily target, so they do not eat into overtime.
+		{/if}
 	</p>
 </div>

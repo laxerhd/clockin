@@ -13,9 +13,13 @@ export type Entry = {
 	breaks: Break[];
 };
 
+export type TargetMode = 'daily' | 'weekly';
+
 export type Settings = {
+	targetMode: TargetMode;
 	dailyTargetMinutes: number;
 	workdays: number[]; // ISO weekday numbers, 1 = Monday .. 7 = Sunday
+	weeklyTargetMinutes: number; // used when targetMode === 'weekly' — total for the ISO week, any days
 	autoBreakEnabled: boolean;
 	openingBalanceMinutes: number;
 	balanceStartDay: string; // 'YYYY-MM-DD' — days before this are ignored in the balance

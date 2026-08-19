@@ -1,5 +1,5 @@
 import type { BreakRule, DaySummary, Entry, Kind, RangeSummary, Settings } from './types';
-import { MIN, addDays, isoWeekday, today } from './time';
+import { MIN, addDays, isoWeekday, startOfWeek, today } from './time';
 
 /**
  * A shift that is still open stops counting after this long. Without the cap, one
@@ -93,12 +93,23 @@ export function summarizeDay(
 
 	const netMinutes = Math.max(0, grossMinutes - breakMinutes - autoBreakMinutes);
 
-	const isWorkday = settings.workdays.includes(isoWeekday(day));
-	const targetMinutes = isWorkday ? settings.dailyTargetMinutes : 0;
-	const creditedMinutes = dayType ? targetMinutes : 0;
+	const weekly = settings.targetMode === 'weekly';
+	// In weekly mode there is no fixed workday — the target applies to the whole ISO
+	// week, not any single day, so per-day target/balance is handled in summarizeRange.
+	const isWorkday = weekly ? false : settings.workdays.includes(isoWeekday(day));
+	const targetMinutes = weekly ? 0 : isWorkday ? settings.dailyTargetMinutes : 0;
+	const creditedMinutes = dayType
+		? weekly
+			? Math.round(settings.weeklyTargetMinutes / 7)
+			: targetMinutes
+		: 0;
 
 	const counts = day >= settings.balanceStartDay && day <= today();
-	const balanceMinutes = counts ? netMinutes + creditedMinutes - targetMinutes : 0;
+	const balanceMinutes = counts
+		? weekly
+			? netMinutes + creditedMinutes
+			: netMinutes + creditedMinutes - targetMinutes
+		: 0;
 
 	return {
 		day,
@@ -146,15 +157,47 @@ export function summarizeRange(
 
 	const sum = (pick: (d: DaySummary) => number) => days.reduce((a, d) => a + pick(d), 0);
 
+	const netMinutes = sum((d) => d.netMinutes);
+	const grossMinutes = sum((d) => d.grossMinutes);
+	const breakMinutes = sum((d) => d.breakMinutes + d.autoBreakMinutes);
+	const creditedMinutes = sum((d) => d.creditedMinutes);
+
+	let targetMinutes: number;
+	let targetToDateMinutes: number;
+	let balanceMinutes: number;
+
+	if (settings.targetMode === 'weekly') {
+		// The target is owed once per ISO week (Mon-Sun), not per day, so it is charged
+		// once for every week touched by this range rather than summed from the days —
+		// that is what lets hours move freely between days within a week.
+		const t = today();
+		const weeksAll = new Set<string>();
+		const weeksToDate = new Set<string>();
+		const weeksCounted = new Set<string>();
+		for (const d of days) {
+			const week = startOfWeek(d.day);
+			weeksAll.add(week);
+			if (d.day <= t) weeksToDate.add(week);
+			if (d.day >= settings.balanceStartDay && d.day <= t) weeksCounted.add(week);
+		}
+		targetMinutes = weeksAll.size * settings.weeklyTargetMinutes;
+		targetToDateMinutes = weeksToDate.size * settings.weeklyTargetMinutes;
+		balanceMinutes = netMinutes + creditedMinutes - weeksCounted.size * settings.weeklyTargetMinutes;
+	} else {
+		targetMinutes = sum((d) => d.targetMinutes);
+		targetToDateMinutes = sum((d) => (d.day <= today() ? d.targetMinutes : 0));
+		balanceMinutes = sum((d) => d.balanceMinutes);
+	}
+
 	return {
 		days,
-		netMinutes: sum((d) => d.netMinutes),
-		grossMinutes: sum((d) => d.grossMinutes),
-		breakMinutes: sum((d) => d.breakMinutes + d.autoBreakMinutes),
-		creditedMinutes: sum((d) => d.creditedMinutes),
-		targetMinutes: sum((d) => d.targetMinutes),
-		targetToDateMinutes: sum((d) => (d.day <= today() ? d.targetMinutes : 0)),
-		balanceMinutes: sum((d) => d.balanceMinutes),
+		netMinutes,
+		grossMinutes,
+		breakMinutes,
+		creditedMinutes,
+		targetMinutes,
+		targetToDateMinutes,
+		balanceMinutes,
 		dayTypeCounts
 	};
 }

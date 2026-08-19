@@ -4,6 +4,7 @@ import { vapidKeys } from '$lib/server/push';
 import { getBreakRules, getSettings, replaceBreakRules, saveSettings } from '$lib/server/settings';
 import { apiToken, rotateToken } from '$lib/server/token';
 import { parseDuration } from '$lib/time';
+import type { Settings } from '$lib/types';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url }) => ({
@@ -17,24 +18,33 @@ export const load: PageServerLoad = ({ url }) => ({
 export const actions: Actions = {
 	general: async ({ request }) => {
 		const form = await request.formData();
-		const target = parseDuration(String(form.get('dailyTarget') ?? ''));
-		if (target === null || target <= 0) return fail(400, { error: 'Daily target must look like 8:00.' });
-
 		const opening = parseDuration(String(form.get('openingBalance') ?? '0')) ?? 0;
-		const workdays = form
-			.getAll('workdays')
-			.map(Number)
-			.filter((n) => n >= 1 && n <= 7);
 		const startDay = String(form.get('balanceStartDay') ?? '');
+		const targetMode = form.get('targetMode') === 'daily' ? 'daily' : 'weekly';
 
-		saveSettings({
+		const patch: Partial<Settings> = {
 			title: String(form.get('title') ?? 'Clock In').slice(0, 40) || 'Clock In',
-			dailyTargetMinutes: target,
-			workdays,
+			targetMode,
 			autoBreakEnabled: form.get('autoBreak') === 'on',
 			openingBalanceMinutes: opening,
 			balanceStartDay: /^\d{4}-\d{2}-\d{2}$/.test(startDay) ? startDay : getSettings().balanceStartDay
-		});
+		};
+
+		if (targetMode === 'daily') {
+			const target = parseDuration(String(form.get('dailyTarget') ?? ''));
+			if (target === null || target <= 0) return fail(400, { error: 'Daily target must look like 8:00.' });
+			patch.dailyTargetMinutes = target;
+			patch.workdays = form
+				.getAll('workdays')
+				.map(Number)
+				.filter((n) => n >= 1 && n <= 7);
+		} else {
+			const weekly = parseDuration(String(form.get('weeklyTarget') ?? ''));
+			if (weekly === null || weekly <= 0) return fail(400, { error: 'Weekly target must look like 40:00.' });
+			patch.weeklyTargetMinutes = weekly;
+		}
+
+		saveSettings(patch);
 		return { ok: 'Settings saved' };
 	},
 

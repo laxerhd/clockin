@@ -27,6 +27,6 @@
 		file_server
 	}
 	handle {
-		respond "Clock In: open http://{$CADDY_HOST}/ca.crt in Safari on your phone first, then use https://{$CADDY_HOST}" 200
+		respond "Clock In: open http://{$CADDY_HOST}:8080/ca.crt in Safari on your phone first, then use https://{$CADDY_HOST}:8443" 200
 	}
 }

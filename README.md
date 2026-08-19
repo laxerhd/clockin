@@ -21,11 +21,16 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Open `https://<CADDY_HOST>` (accept the browser's "not secure" warning the first
+Open `https://<CADDY_HOST>:8443` (accept the browser's "not secure" warning the first
 time — that's expected until you install the certificate below) and set your PIN and
 daily target on the first screen. The session cookie lasts a year, so you sign in once
 per device. Plain `http://<pi-ip>:3000` also works directly, without Caddy, for
 non-iOS devices that don't care about the warning.
+
+Caddy listens on host ports `8080`/`8443` rather than `80`/`443` by default, since a Pi
+commonly already has something bound to those (e.g. Pi-hole's web admin). If `80`/`443`
+are free on yours, you can map them directly in `docker-compose.yml` and drop the port
+from every URL below.
 
 The database lives in `./data/clockin.db` on the host, and nightly copies land in
 `./data/backups/` (the last 14 are kept). `Settings → Download backup` gives you the
@@ -39,14 +44,14 @@ self-signed certificate alone isn't enough either: iOS has to actually trust the
 certificate authority that issued it. This repo runs Caddy in front of the app for
 exactly that, using Caddy's own local CA. One-time setup per device:
 
-1. On your iPhone, open **`http://<CADDY_HOST>/ca.crt`** in Safari (plain HTTP — your
-   phone doesn't trust anything yet, so this step has to happen before HTTPS works).
-   Safari will offer to install a profile.
+1. On your iPhone, open **`http://<CADDY_HOST>:8080/ca.crt`** in Safari (plain HTTP —
+   your phone doesn't trust anything yet, so this step has to happen before HTTPS
+   works). Safari will offer to install a profile.
 2. Install it: **Settings → General → VPN & Device Management → [the downloaded
    profile] → Install**.
 3. Trust it: **Settings → General → About → Certificate Trust Settings** → turn on
    full trust for "Caddy Local Authority".
-4. Now open **`https://<CADDY_HOST>`** in Safari — no warning this time — and
+4. Now open **`https://<CADDY_HOST>:8443`** in Safari — no warning this time — and
    **Share → Add to Home Screen**.
 
 The app opens fullscreen from the icon, exactly like a native app, entirely on your
@@ -66,19 +71,25 @@ gross      = time between clock-in and clock-out (all shifts that day)
 breaks     = breaks you tracked yourself with the pause button
 auto break = the break rule for that gross time, minus the breaks you already took
 worked     = gross − breaks − auto break
-balance    = worked (+ credit for vacation/sick/holiday) − target for that day
 ```
 
 Break rules ship as **6h → 30m** and **9h → 45m** (the German statutory minimums); the
 longest matching rule wins, and you can change or delete them in Settings. If you already
 tracked 45 minutes of real breaks, no extra time is deducted.
 
-The overtime balance sums every day from *Count overtime from* (Settings) up to today,
-plus your *Starting balance*. Workdays with nothing tracked count as a full negative day —
-that is what makes a forgotten entry visible.
+**Target mode** (Settings → Work schedule) decides how `worked` turns into a balance:
 
-Vacation, sick and holiday days credit your daily target, so they neither add to nor
-subtract from overtime.
+- **Weekly total, any days** (the default) — one target for the whole ISO week (Mon–Sun),
+  no day fixed as a workday. Spread your hours however you like; the balance only checks
+  out at week granularity, so a day off isn't flagged on its own. Vacation, sick and
+  holiday days each credit 1/7 of the weekly target.
+- **Daily target on fixed workdays** — the classic model: a fixed target on each selected
+  weekday. `balance = worked (+ credit for vacation/sick/holiday) − target` per day, and a
+  workday with nothing tracked counts as a full negative day — that is what makes a
+  forgotten entry visible. Vacation, sick and holiday days credit that day's target.
+
+Either way, the overtime balance sums from *Count overtime from* (Settings) up to today,
+plus your *Starting balance*.
 
 A shift left open stops counting after 16 hours, and the app tells you on the Today
 screen — one forgotten clock-out cannot silently invent days of work.
@@ -146,8 +157,10 @@ requirements, both already satisfied if you followed the Home Screen setup above
 
 | Setting | Meaning |
 | --- | --- |
-| Target per workday | Hours expected on a workday, e.g. `8:00`, `7.5` or `7h30` |
-| Workdays | Which weekdays count towards the target |
+| Target | `Weekly total, any days` or `Daily target on fixed workdays` |
+| Target per week | Hours expected per ISO week, e.g. `40:00` (weekly mode) |
+| Target per workday | Hours expected on a workday, e.g. `8:00`, `7.5` or `7h30` (daily mode) |
+| Workdays | Which weekdays count towards the target (daily mode) |
 | Apply automatic break rules | Turn the deduction on or off entirely |
 | Count overtime from | Days before this are ignored in the balance |
 | Starting balance | Overtime you already had when you started using this |
@@ -168,8 +181,32 @@ npm run icons      # regenerate the PWA icons
 ```
 
 Environment variables: `PORT`, `TZ`, `DATABASE_PATH`, `BACKUP_ENABLED`, `BACKUP_KEEP`,
-`BACKUP_DIR`, `VAPID_SUBJECT` (a `mailto:` address included in push requests per the Web
-Push spec — cosmetic for a self-hosted setup like this, defaults to a placeholder).
+`BACKUP_DIR`, `VAPID_SUBJECT` (a `mailto:` or `https://` address included in push requests
+per the Web Push spec — **not just cosmetic**: Apple's push service rejects the
+`@localhost` fallback outright with a `403 BadJwtToken`, so iOS notifications silently
+never arrive without a real value here; set it in `.env`).
+
+## Troubleshooting
+
+- **`address already in use` on port 80/443 during `docker compose up`** — something
+  else on the Pi already owns that port, commonly Pi-hole's web admin (Pi-hole v6+
+  binds `0.0.0.0:80`/`:443` directly via `pihole-FTL`). Check with
+  `sudo ss -tlpn | grep -E ':80|:443'`, then either remap Caddy's ports in
+  `docker-compose.yml` (see above) or move the other service off those ports.
+- **`Temporary failure resolving` during the image build (`apt-get update` fails)** —
+  Docker containers only inherit your host's *IPv4* nameserver(s) into their
+  `/etc/resolv.conf`; if that entry is stale or unreachable, builds fail even though
+  the host itself resolves fine (e.g. via a working IPv6 nameserver as fallback). Check
+  `/etc/resolv.conf` on the host points at a nameserver that's actually up
+  (`cat /etc/resolv.conf`, then test with `getent hosts deb.debian.org`), and note that
+  NetworkManager may regenerate this file on reboot/reconnect, so a manual edit isn't
+  necessarily permanent — fix it at the DHCP/router level if it keeps reverting.
+- **Push notifications never arrive on iOS even after granting permission** — check the
+  container logs (`docker compose logs clockin | grep "failed to send"`) for
+  `403 BadJwtToken` from `web.push.apple.com`. That means `VAPID_SUBJECT` is unset and
+  fell back to `mailto:admin@localhost`, which Apple's push service rejects outright.
+  Set `VAPID_SUBJECT` to a real `mailto:` address in `.env` and recreate the container —
+  no need to re-subscribe on the phone, the VAPID key pair itself doesn't change.
 
 ## Notes on security
 

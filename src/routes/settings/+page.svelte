@@ -5,6 +5,15 @@
 
 	let { data, form } = $props();
 
+	// Inputs here are pre-filled with value={...}, not bind:value, so the default
+	// use:enhance behavior (form.reset() on success) would blank them back to their
+	// initial HTML state instead of the just-saved values — keep them as-is.
+	const keepValues = () => async ({ update }: { update: (opts?: { reset?: boolean }) => Promise<void> }) =>
+		update({ reset: false });
+
+	// svelte-ignore state_referenced_locally -- intentional: seeds the radio group once, then the user owns it
+	let targetMode = $state(data.settings.targetMode);
+
 	const ruleRows = $derived([
 		...data.rules.map((r) => ({ after: fmtHM(r.afterMinutes), deduct: fmtHM(r.deductMinutes) })),
 		{ after: '', deduct: '' }
@@ -110,27 +119,52 @@
 
 <div class="card">
 	<h2>Work schedule</h2>
-	<form method="POST" action="?/general" use:enhance class="stack">
+	<form method="POST" action="?/general" use:enhance={keepValues} class="stack">
 		<div>
 			<label for="title">App title</label>
 			<input id="title" name="title" value={data.settings.title} />
 		</div>
-		<div>
-			<label for="dailyTarget">Target per workday</label>
-			<input id="dailyTarget" name="dailyTarget" value={fmtHM(data.settings.dailyTargetMinutes)} />
-		</div>
 		<fieldset>
-			<legend>Workdays</legend>
+			<legend>Target</legend>
 			<div class="row wrap">
-				{#each DAY_NAMES as name, i (name)}
-					<label class="row" style="margin:0; gap:6px">
-						<input type="checkbox" name="workdays" value={i + 1}
-							checked={data.settings.workdays.includes(i + 1)} />
-						{name}
-					</label>
-				{/each}
+				<label class="row" style="margin:0; gap:6px">
+					<input type="radio" name="targetMode" value="weekly" bind:group={targetMode} />
+					Weekly total, any days
+				</label>
+				<label class="row" style="margin:0; gap:6px">
+					<input type="radio" name="targetMode" value="daily" bind:group={targetMode} />
+					Daily target on fixed workdays
+				</label>
 			</div>
 		</fieldset>
+		{#if targetMode === 'weekly'}
+			<div>
+				<label for="weeklyTarget">Target per week (hours:minutes, not a clock time)</label>
+				<input id="weeklyTarget" name="weeklyTarget" value={fmtHM(data.settings.weeklyTargetMinutes)}
+					placeholder="e.g. 40:00 for 40 hours" />
+			</div>
+			<p class="small muted" style="margin:0">
+				Spread it across the week however you like — no day is fixed as a workday. Vacation, sick and
+				holiday days each credit 1/7 of this.
+			</p>
+		{:else}
+			<div>
+				<label for="dailyTarget">Target per workday</label>
+				<input id="dailyTarget" name="dailyTarget" type="time" value={fmtHM(data.settings.dailyTargetMinutes)} />
+			</div>
+			<fieldset>
+				<legend>Workdays</legend>
+				<div class="row wrap">
+					{#each DAY_NAMES as name, i (name)}
+						<label class="row" style="margin:0; gap:6px">
+							<input type="checkbox" name="workdays" value={i + 1}
+								checked={data.settings.workdays.includes(i + 1)} />
+							{name}
+						</label>
+					{/each}
+				</div>
+			</fieldset>
+		{/if}
 		<label class="row" style="gap:8px">
 			<input type="checkbox" name="autoBreak" checked={data.settings.autoBreakEnabled} />
 			Apply automatic break rules
@@ -141,9 +175,10 @@
 				<input id="balanceStartDay" type="date" name="balanceStartDay" value={data.settings.balanceStartDay} />
 			</div>
 			<div class="field">
-				<label for="openingBalance">Starting balance</label>
+				<label for="openingBalance">Starting balance (hours:minutes, can be negative)</label>
 				<input id="openingBalance" name="openingBalance"
-					value={(data.settings.openingBalanceMinutes < 0 ? '-' : '') + fmtHM(data.settings.openingBalanceMinutes)} />
+					value={(data.settings.openingBalanceMinutes < 0 ? '-' : '') + fmtHM(data.settings.openingBalanceMinutes)}
+					placeholder="e.g. -3:30" />
 			</div>
 		</div>
 		<button class="btn-primary btn-block" type="submit">Save</button>
@@ -156,16 +191,16 @@
 		After the given amount of time at work, this much break is deducted — minus any break you already
 		tracked with the pause button. The longest matching rule wins. Leave a row empty to drop it.
 	</p>
-	<form method="POST" action="?/rules" use:enhance class="stack">
+	<form method="POST" action="?/rules" use:enhance={keepValues} class="stack">
 		{#each ruleRows as row, i (i)}
 			<div class="row">
 				<div class="field">
-					<label for="after-{i}">After</label>
-					<input id="after-{i}" name="after" value={row.after} placeholder="6:00" />
+					<label for="after-{i}">After working</label>
+					<input id="after-{i}" name="after" type="time" value={row.after} />
 				</div>
 				<div class="field">
 					<label for="deduct-{i}">Deduct</label>
-					<input id="deduct-{i}" name="deduct" value={row.deduct} placeholder="0:30" />
+					<input id="deduct-{i}" name="deduct" type="time" value={row.deduct} />
 				</div>
 			</div>
 		{/each}
@@ -216,7 +251,7 @@
 		{#if pushMsg}<p class="small muted" style="margin:8px 0 0">{pushMsg}</p>{/if}
 	{/if}
 
-	<form method="POST" action="?/notifications" use:enhance class="stack" style="margin-top:14px">
+	<form method="POST" action="?/notifications" use:enhance={keepValues} class="stack" style="margin-top:14px">
 		<label class="row" style="gap:8px">
 			<input type="checkbox" name="pushConfirm" checked={data.settings.pushConfirmEnabled} />
 			Notify me when I clock in or out
@@ -231,17 +266,17 @@
 				<input
 					id="reminderAfter"
 					name="reminderAfter"
+					type="time"
 					value={fmtHM(data.settings.pushReminderAfterMinutes)}
-					placeholder="6:00"
 				/>
 			</div>
 			<div class="field">
-				<label for="reminderRepeat">Then repeat every</label>
+				<label for="reminderRepeat">Then repeat every (00:00 = off)</label>
 				<input
 					id="reminderRepeat"
 					name="reminderRepeat"
+					type="time"
 					value={fmtHM(data.settings.pushReminderRepeatMinutes)}
-					placeholder="0 = don't repeat"
 				/>
 			</div>
 		</div>

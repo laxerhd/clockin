@@ -18,8 +18,12 @@
 		<input id="confirm" name="confirm" type="password" autocomplete="new-password" required />
 	</div>
 	<div>
-		<label for="dailyTarget">Target hours per workday</label>
-		<input id="dailyTarget" name="dailyTarget" value="8:00" inputmode="text" />
+		<label for="weeklyTarget">Target hours per week</label>
+		<input id="weeklyTarget" name="weeklyTarget" value="40:00" inputmode="text" />
 	</div>
+	<p class="muted small" style="margin:0">
+		Spread freely across the week by default — no fixed workdays. Switch to a fixed daily target anytime in
+		Settings.
+	</p>
 	<button class="btn-primary btn-block" type="submit">Start tracking</button>
 </form>
