@@ -169,23 +169,32 @@ export function summarizeRange(
 	if (settings.targetMode === 'weekly') {
 		// The target is owed once per ISO week (Mon-Sun), not per day, so it is charged
 		// once for every week touched by this range rather than summed from the days —
-		// that is what lets hours move freely between days within a week.
+		// that is what lets hours move freely between days within a week. Weeks (and the
+		// minutes counted against them) are gated by balanceStartDay exactly like daily
+		// mode gates each day, so hours from before "Count overtime from" neither inflate
+		// the balance nor get double-counted against a target that was never charged.
 		const t = today();
-		const weeksAll = new Set<string>();
-		const weeksToDate = new Set<string>();
-		const weeksCounted = new Set<string>();
+		const weeksInRange = new Set<string>();
+		const weeksElapsed = new Set<string>();
+		let earnedMinutes = 0;
 		for (const d of days) {
+			if (d.day < settings.balanceStartDay) continue;
 			const week = startOfWeek(d.day);
-			weeksAll.add(week);
-			if (d.day <= t) weeksToDate.add(week);
-			if (d.day >= settings.balanceStartDay && d.day <= t) weeksCounted.add(week);
+			weeksInRange.add(week);
+			if (d.day <= t) {
+				weeksElapsed.add(week);
+				earnedMinutes += d.netMinutes + d.creditedMinutes;
+			}
 		}
-		targetMinutes = weeksAll.size * settings.weeklyTargetMinutes;
-		targetToDateMinutes = weeksToDate.size * settings.weeklyTargetMinutes;
-		balanceMinutes = netMinutes + creditedMinutes - weeksCounted.size * settings.weeklyTargetMinutes;
+		targetMinutes = weeksInRange.size * settings.weeklyTargetMinutes;
+		targetToDateMinutes = weeksElapsed.size * settings.weeklyTargetMinutes;
+		balanceMinutes = earnedMinutes - weeksElapsed.size * settings.weeklyTargetMinutes;
 	} else {
-		targetMinutes = sum((d) => d.targetMinutes);
-		targetToDateMinutes = sum((d) => (d.day <= today() ? d.targetMinutes : 0));
+		const t = today();
+		targetMinutes = sum((d) => (d.day >= settings.balanceStartDay ? d.targetMinutes : 0));
+		targetToDateMinutes = sum((d) =>
+			d.day >= settings.balanceStartDay && d.day <= t ? d.targetMinutes : 0
+		);
 		balanceMinutes = sum((d) => d.balanceMinutes);
 	}
 
